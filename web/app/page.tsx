@@ -65,6 +65,7 @@ export default function ChronoChessPage() {
   const wasmRef = useRef<WasmModule | null>(null);
   const multiverseRef = useRef<WasmMultiverseInstance | null>(null);
   const workerRef = useRef<Worker | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const requestIdRef = useRef<number>(0);
   const pendingResolversRef = useRef<
     Map<
@@ -467,6 +468,16 @@ export default function ChronoChessPage() {
     setLegalMoves(moves);
   };
 
+  // Auto-scroll horizontally to keep the newest Present board in view
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    el.scrollTo({
+      left: el.scrollWidth,
+      behavior: "smooth",
+    });
+  }, [maxPly, moveHistory.length]);
+
   // Display positive timelines above Origin (0) and negative timelines below Origin (0)
   const displayTimelines = useMemo(() => {
     return [...summary.all_timelines].sort((a, b) => b - a);
@@ -593,22 +604,25 @@ export default function ChronoChessPage() {
       </div>
 
       {/* Main Layout: Multiverse Grid + Coach Sidebar */}
-      <div className="flex flex-col xl:flex-row gap-6 items-start">
-        <div className="flex-1 min-w-0 w-full overflow-x-auto pb-4">
-          <div className="inline-flex flex-col gap-5">
+      <div className="flex flex-col xl:flex-row gap-5 items-start">
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 min-w-0 w-full overflow-x-auto pb-3"
+        >
+          <div className="inline-flex flex-col gap-4">
             {displayTimelines.map((timelineId) => {
               const info = timelineInfos[timelineId];
               const isActive = info?.active ?? false;
 
               return (
-                <div key={timelineId} className="flex items-center gap-4">
-                  {/* Timeline Label */}
-                  <div className="w-28 shrink-0 text-right pr-3 border-r border-neutral-800">
-                    <div className="text-[11px] uppercase tracking-wider text-neutral-500">
+                <div key={timelineId} className="flex items-stretch gap-4">
+                  {/* Sticky Timeline Label */}
+                  <div className="sticky left-0 z-10 w-24 shrink-0 flex flex-col justify-center text-right pr-3 py-2 bg-neutral-950/95 backdrop-blur-sm border-r border-neutral-800">
+                    <div className="text-[10px] uppercase tracking-wider text-neutral-500">
                       {timelineId === 0 ? "Origin" : "Branch"}
                     </div>
                     <div
-                      className={`text-lg font-mono font-bold ${
+                      className={`text-lg font-mono font-bold leading-tight ${
                         timelineId === 0
                           ? "text-indigo-400"
                           : timelineId > 0
@@ -618,14 +632,13 @@ export default function ChronoChessPage() {
                     >
                       T{formatTimelineId(timelineId)}
                     </div>
-                    <div className="text-[10px] font-mono text-neutral-500">
-                      {isActive ? "Active" : "Frozen"} · Tip P
-                      {info?.tip_ply ?? 0}
+                    <div className="text-[10px] font-mono text-neutral-500 mt-0.5">
+                      {isActive ? "Active" : "Frozen"} · P{info?.tip_ply ?? 0}
                     </div>
                   </div>
 
                   {/* Boards along Ply Axis */}
-                  <div className="flex items-center gap-4">
+                  <div className="flex items-center gap-3.5 pr-2">
                     {plies.map((ply) => {
                       const board = boards[`${timelineId}:${ply}`];
                       if (!board) {
@@ -633,14 +646,14 @@ export default function ChronoChessPage() {
                         return (
                           <div
                             key={ply}
-                            className="w-[260px] h-[296px] shrink-0 flex items-center justify-center"
+                            className="w-[246px] h-[272px] shrink-0 flex items-center justify-center"
                           >
                             {beforeBranch ? (
-                              <div className="w-full flex items-center justify-center">
-                                <div className="w-full h-0.5 bg-neutral-800/70 rounded-full" />
+                              <div className="w-full flex items-center justify-center px-2">
+                                <div className="w-full h-0.5 bg-neutral-800/80 rounded-full" />
                               </div>
                             ) : (
-                              <div className="w-full h-full rounded-xl border border-dashed border-neutral-800/70 flex items-center justify-center text-xs text-neutral-700 font-mono">
+                              <div className="w-full h-full rounded-xl border border-dashed border-neutral-800/70 bg-neutral-900/20 flex items-center justify-center text-xs text-neutral-700 font-mono">
                                 P{ply}
                               </div>
                             )}
@@ -668,7 +681,7 @@ export default function ChronoChessPage() {
                       return (
                         <div
                           key={ply}
-                          className={`relative p-2.5 rounded-xl border shrink-0 transition-all ${
+                          className={`relative w-[246px] h-[272px] p-2.5 rounded-xl border shrink-0 flex flex-col justify-between transition-all ${
                             isPresent
                               ? "bg-neutral-900 border-indigo-500/80 shadow-lg shadow-indigo-950/40"
                               : isPlayableTip
@@ -678,18 +691,18 @@ export default function ChronoChessPage() {
                               : "bg-neutral-900/45 border-neutral-800"
                           }`}
                         >
-                          <div className="flex justify-between items-center text-[11px] mb-2 text-neutral-400 font-mono">
+                          <div className="flex justify-between items-center h-5 text-[11px] text-neutral-400 font-mono">
                             <span className="flex items-center gap-1.5">
                               <span>
                                 T{turnNumber}·P{ply}
                               </span>
                               {isPresent && (
-                                <span className="px-1.5 py-0.2 rounded bg-indigo-950 text-indigo-300 border border-indigo-700/60 text-[10px]">
+                                <span className="px-1.5 py-0 rounded bg-indigo-950 text-indigo-300 border border-indigo-700/60 text-[10px] leading-4">
                                   PRESENT
                                 </span>
                               )}
                               {hasBranchTarget && (
-                                <span className="px-1.5 py-0.2 rounded bg-violet-950 text-violet-300 border border-violet-700/60 text-[10px]">
+                                <span className="px-1.5 py-0 rounded bg-violet-950 text-violet-300 border border-violet-700/60 text-[10px] leading-4">
                                   BRANCH
                                 </span>
                               )}
@@ -705,7 +718,7 @@ export default function ChronoChessPage() {
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-8 w-60 h-60 border border-neutral-700 rounded overflow-hidden select-none">
+                          <div className="grid grid-cols-8 grid-rows-8 w-56 h-56 border border-neutral-700 rounded overflow-hidden select-none">
                             {Array.from({ length: 64 }).map((_, idx) => {
                               const row = Math.floor(idx / 8);
                               const col = idx % 8;
@@ -770,7 +783,7 @@ export default function ChronoChessPage() {
                                   title={`T${formatTimelineId(
                                     timelineId
                                   )} P${ply} ${formatSquare(col, boardY)}`}
-                                  className={`relative flex items-center justify-center w-full h-full focus:outline-none ${
+                                  className={`relative aspect-square flex items-center justify-center w-full h-full focus:outline-none ${
                                     isSelected
                                       ? "bg-amber-400/75"
                                       : isCheckedKing
@@ -794,7 +807,7 @@ export default function ChronoChessPage() {
                                 >
                                   <ChessPiece
                                     piece={piece}
-                                    className="w-6 h-6"
+                                    className="w-[22px] h-[22px]"
                                   />
 
                                   {isLegalDest && !isCapture && (
