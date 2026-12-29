@@ -544,13 +544,18 @@ fn build_candidate_move(
     let from_sq = format_square(mv.from.x, mv.from.y);
     let to_sq = format_square(mv.to.x, mv.to.y);
     let cap_mark = if captures.is_some() { "x" } else { "→" };
-    let cross_mark = if mv.from.timeline != mv.to.timeline || mv.from.ply != mv.to.ply {
-        format!(" [T{} P{}]", format_timeline(mv.to.timeline), mv.to.ply)
+    let timeline_tag = if mv.from.timeline != mv.to.timeline || mv.from.ply != mv.to.ply {
+        format!(
+            " [T{}→T{} P{}]",
+            format_timeline(mv.from.timeline),
+            format_timeline(mv.to.timeline),
+            mv.to.ply
+        )
     } else {
-        String::new()
+        format!(" [T{} P{}]", format_timeline(mv.from.timeline), mv.from.ply)
     };
     let check_mark = if gives_check { "+" } else { "" };
-    let notation = format!("{letter}{from_sq}{cap_mark}{to_sq}{cross_mark}{check_mark}");
+    let notation = format!("{letter}{from_sq}{cap_mark}{to_sq}{timeline_tag}{check_mark}");
 
     let mut tags = Vec::new();
     if let Some(cap) = captures {

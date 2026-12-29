@@ -59,7 +59,10 @@ export function CoachSidebar({
   const whitePct = evalToWhitePercent(evalScore);
 
   return (
-    <aside className="w-full xl:w-[340px] shrink-0 flex flex-col gap-3.5 bg-neutral-900/80 border border-neutral-800 rounded-xl p-4 h-fit">
+    <aside
+      id="coach-sidebar"
+      className="w-full xl:w-[340px] shrink-0 flex flex-col gap-3.5 bg-neutral-900/80 border border-neutral-800 rounded-xl p-4 h-fit"
+    >
       <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
         <div>
           <h2 className="text-base font-semibold text-neutral-100">

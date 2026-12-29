@@ -66,6 +66,7 @@ export default function ChronoChessPage() {
   const multiverseRef = useRef<WasmMultiverseInstance | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const boardElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const requestIdRef = useRef<number>(0);
   const pendingResolversRef = useRef<
     Map<
@@ -478,6 +479,30 @@ export default function ChronoChessPage() {
     });
   }, [maxPly, moveHistory.length]);
 
+  const playableTips = useMemo(() => {
+    const tips: { timeline: number; ply: number }[] = [];
+    for (const tid of summary.all_timelines) {
+      const info = timelineInfos[tid];
+      if (!info) continue;
+      const b = boards[`${tid}:${info.tip_ply}`];
+      if (b && b.is_white_turn === summary.is_white_turn) {
+        tips.push({ timeline: tid, ply: info.tip_ply });
+      }
+    }
+    return tips;
+  }, [summary.all_timelines, summary.is_white_turn, timelineInfos, boards]);
+
+  const scrollToBoard = useCallback((timeline: number, ply: number) => {
+    const target = boardElsRef.current.get(`${timeline}:${ply}`);
+    if (target) {
+      target.scrollIntoView({
+        behavior: "smooth",
+        inline: "center",
+        block: "nearest",
+      });
+    }
+  }, []);
+
   // Display positive timelines above Origin (0) and negative timelines below Origin (0)
   const displayTimelines = useMemo(() => {
     return [...summary.all_timelines].sort((a, b) => b - a);
@@ -491,15 +516,17 @@ export default function ChronoChessPage() {
   const lastMove =
     moveHistory.length > 0 ? moveHistory[moveHistory.length - 1] : null;
 
+  const topCandidate = coachAnalysis?.best_moves?.[0] ?? null;
+
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100 p-4 md:p-6 font-sans">
+    <main className="min-h-screen bg-neutral-950 text-neutral-100 px-3 py-4 md:p-6 pb-24 xl:pb-6 font-sans overflow-x-hidden">
       {/* Top Control Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-800 pb-4 mb-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 pb-3.5 mb-4">
         <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight">ChronoChess 5D</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight">ChronoChess 5D</h1>
             <span
-              className={`px-2.5 py-0.5 rounded-full text-xs font-medium border ${
+              className={`px-2.5 py-0.5 rounded-full text-[11px] md:text-xs font-medium border ${
                 isError
                   ? "bg-amber-950 text-amber-300 border-amber-800"
                   : "bg-emerald-950 text-emerald-300 border-emerald-800"
@@ -513,16 +540,16 @@ export default function ChronoChessPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
           {/* Game Mode */}
           <select
             aria-label="Game Mode"
             value={gameMode}
             onChange={(e) => setGameMode(e.target.value as GameMode)}
-            className="bg-neutral-900 border border-neutral-700 rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-100 focus:outline-none focus:border-indigo-500"
+            className="touch-manipulation bg-neutral-900 border border-neutral-700 rounded-lg px-2.5 py-2 sm:py-1.5 text-xs font-medium text-neutral-100 focus:outline-none focus:border-indigo-500"
           >
-            <option value="casual">vs Casual AI (Depth 1)</option>
-            <option value="hard">vs Tactical AI (Depth 3)</option>
+            <option value="casual">vs Casual AI (D1)</option>
+            <option value="hard">vs Tactical AI (D3)</option>
             <option value="2p">Local 2-Player</option>
           </select>
 
@@ -532,10 +559,10 @@ export default function ChronoChessPage() {
               aria-label="Play As"
               value={humanIsWhite ? "white" : "black"}
               onChange={(e) => setHumanIsWhite(e.target.value === "white")}
-              className="bg-neutral-900 border border-neutral-700 rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-100 focus:outline-none focus:border-indigo-500"
+              className="touch-manipulation bg-neutral-900 border border-neutral-700 rounded-lg px-2.5 py-2 sm:py-1.5 text-xs font-medium text-neutral-100 focus:outline-none focus:border-indigo-500"
             >
-              <option value="white">Play as White</option>
-              <option value="black">Play as Black</option>
+              <option value="white">Play White</option>
+              <option value="black">Play Black</option>
             </select>
           )}
 
@@ -543,48 +570,61 @@ export default function ChronoChessPage() {
           <button
             type="button"
             onClick={() => setCoachEnabled((v) => !v)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+            className={`touch-manipulation px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
               coachEnabled
                 ? "bg-indigo-950 text-indigo-200 border-indigo-600/70"
                 : "bg-neutral-900 text-neutral-400 border-neutral-700"
             }`}
           >
-            AI Coach: {coachEnabled ? "ON" : "OFF"}
+            Coach: {coachEnabled ? "ON" : "OFF"}
           </button>
 
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={moveHistory.length === 0 || aiThinking}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-neutral-900 hover:bg-neutral-800 disabled:opacity-40 border border-neutral-700 transition-colors cursor-pointer"
-          >
-            Undo
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={moveHistory.length === 0 || aiThinking}
+              className="touch-manipulation flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium bg-neutral-900 hover:bg-neutral-800 disabled:opacity-40 border border-neutral-700 transition-colors cursor-pointer"
+            >
+              Undo
+            </button>
 
-          <button
-            type="button"
-            onClick={handleNewGame}
-            disabled={aiThinking}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40 border border-neutral-600 transition-colors cursor-pointer"
-          >
-            New Game
-          </button>
+            <button
+              type="button"
+              onClick={handleNewGame}
+              disabled={aiThinking}
+              className="touch-manipulation flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40 border border-neutral-600 transition-colors cursor-pointer"
+            >
+              New
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Status Strip */}
-      <div className="flex flex-wrap items-center gap-2 mb-5">
-        <span className="px-3 py-1 rounded-full text-xs font-mono bg-neutral-900 text-neutral-200 border border-neutral-700">
+      {/* Status Strip & Quick-Jump Pills */}
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <span className="px-2.5 py-1 rounded-full text-xs font-mono bg-neutral-900 text-neutral-200 border border-neutral-700">
           Present: P{summary.present_ply}
         </span>
-        <span className="px-3 py-1 rounded-full text-xs font-mono bg-neutral-900 text-neutral-200 border border-neutral-700">
+        <span className="px-2.5 py-1 rounded-full text-xs font-mono bg-neutral-900 text-neutral-200 border border-neutral-700">
           Turn: {summary.is_white_turn ? "White" : "Black"}
-          {aiThinking ? " (AI thinking...)" : ""}
+          {aiThinking ? " (AI...)" : ""}
         </span>
-        <span className="px-3 py-1 rounded-full text-xs font-mono bg-neutral-900 text-indigo-300 border border-neutral-700">
-          Active Timelines:{" "}
-          {summary.active_timelines.map(formatTimelineId).join(", ")}
+        <span className="px-2.5 py-1 rounded-full text-xs font-mono bg-neutral-900 text-indigo-300 border border-neutral-700">
+          Active: {summary.active_timelines.map(formatTimelineId).join(", ")}
         </span>
+
+        {!isGameOver &&
+          playableTips.map((tip) => (
+            <button
+              key={`jump-${tip.timeline}-${tip.ply}`}
+              type="button"
+              onClick={() => scrollToBoard(tip.timeline, tip.ply)}
+              className="touch-manipulation px-2.5 py-1 rounded-full text-xs font-mono bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-200 border border-emerald-700/70 cursor-pointer transition-colors"
+            >
+              Focus T{formatTimelineId(tip.timeline)}·P{tip.ply}
+            </button>
+          ))}
 
         {summary.game_status === "Check" && (
           <span className="px-3 py-1 rounded-full text-xs font-semibold bg-rose-950 text-rose-200 border border-rose-700">
@@ -607,17 +647,43 @@ export default function ChronoChessPage() {
       <div className="flex flex-col xl:flex-row gap-5 items-start">
         <div
           ref={scrollContainerRef}
-          className="flex-1 min-w-0 w-full overflow-x-auto pb-3"
+          className="flex-1 min-w-0 w-full md:overflow-x-auto pb-2"
         >
-          <div className="inline-flex flex-col gap-4">
+          <div className="flex flex-col gap-5 md:inline-flex md:gap-4">
             {displayTimelines.map((timelineId) => {
               const info = timelineInfos[timelineId];
               const isActive = info?.active ?? false;
 
               return (
-                <div key={timelineId} className="flex items-stretch gap-4">
-                  {/* Sticky Timeline Label */}
-                  <div className="sticky left-0 z-10 w-24 shrink-0 flex flex-col justify-center text-right pr-3 py-2 bg-neutral-950/95 backdrop-blur-sm border-r border-neutral-800">
+                <div
+                  key={timelineId}
+                  className="flex flex-col md:flex-row md:items-stretch gap-2 md:gap-4"
+                >
+                  {/* Mobile Compact Timeline Header */}
+                  <div className="flex md:hidden items-center justify-between px-3 py-1.5 rounded-lg bg-neutral-900/90 border border-neutral-800">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] uppercase tracking-wider text-neutral-500">
+                        {timelineId === 0 ? "Origin" : "Branch"}
+                      </span>
+                      <span
+                        className={`text-sm font-mono font-bold ${
+                          timelineId === 0
+                            ? "text-indigo-400"
+                            : timelineId > 0
+                            ? "text-emerald-400"
+                            : "text-amber-400"
+                        }`}
+                      >
+                        T{formatTimelineId(timelineId)}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono text-neutral-400">
+                      {isActive ? "Active" : "Frozen"} · Tip P{info?.tip_ply ?? 0}
+                    </span>
+                  </div>
+
+                  {/* Desktop Sticky Timeline Label */}
+                  <div className="hidden md:flex md:sticky md:left-0 md:z-10 md:w-24 shrink-0 flex-col justify-center text-right pr-3 py-2 bg-neutral-950/95 backdrop-blur-sm border-r border-neutral-800">
                     <div className="text-[10px] uppercase tracking-wider text-neutral-500">
                       {timelineId === 0 ? "Origin" : "Branch"}
                     </div>
@@ -637,8 +703,8 @@ export default function ChronoChessPage() {
                     </div>
                   </div>
 
-                  {/* Boards along Ply Axis */}
-                  <div className="flex items-center gap-3.5 pr-2">
+                  {/* Boards along Ply Axis (snap-scrollable on mobile) */}
+                  <div className="flex items-center gap-3 md:gap-3.5 overflow-x-auto md:overflow-visible snap-x snap-mandatory md:snap-none pb-2 md:pb-0 pr-2">
                     {plies.map((ply) => {
                       const board = boards[`${timelineId}:${ply}`];
                       if (!board) {
@@ -646,7 +712,7 @@ export default function ChronoChessPage() {
                         return (
                           <div
                             key={ply}
-                            className="w-[246px] h-[272px] shrink-0 flex items-center justify-center"
+                            className="w-[min(84vw,296px)] aspect-[246/272] md:aspect-auto md:w-[246px] md:h-[272px] shrink-0 snap-center flex items-center justify-center"
                           >
                             {beforeBranch ? (
                               <div className="w-full flex items-center justify-center px-2">
@@ -681,7 +747,15 @@ export default function ChronoChessPage() {
                       return (
                         <div
                           key={ply}
-                          className={`relative w-[246px] h-[272px] p-2.5 rounded-xl border shrink-0 flex flex-col justify-between transition-all ${
+                          ref={(el) => {
+                            const key = `${timelineId}:${ply}`;
+                            if (el) {
+                              boardElsRef.current.set(key, el);
+                            } else {
+                              boardElsRef.current.delete(key);
+                            }
+                          }}
+                          className={`relative w-[min(84vw,296px)] md:w-[246px] md:h-[272px] p-2.5 rounded-xl border shrink-0 snap-center flex flex-col justify-between gap-2 md:gap-0 transition-all ${
                             isPresent
                               ? "bg-neutral-900 border-indigo-500/80 shadow-lg shadow-indigo-950/40"
                               : isPlayableTip
@@ -718,7 +792,7 @@ export default function ChronoChessPage() {
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-8 grid-rows-8 w-56 h-56 border border-neutral-700 rounded overflow-hidden select-none">
+                          <div className="grid grid-cols-8 grid-rows-8 w-full aspect-square md:w-56 md:h-56 border border-neutral-700 rounded overflow-hidden select-none">
                             {Array.from({ length: 64 }).map((_, idx) => {
                               const row = Math.floor(idx / 8);
                               const col = idx % 8;
@@ -783,7 +857,7 @@ export default function ChronoChessPage() {
                                   title={`T${formatTimelineId(
                                     timelineId
                                   )} P${ply} ${formatSquare(col, boardY)}`}
-                                  className={`relative aspect-square flex items-center justify-center w-full h-full focus:outline-none ${
+                                  className={`touch-manipulation relative aspect-square flex items-center justify-center w-full h-full focus:outline-none ${
                                     isSelected
                                       ? "bg-amber-400/75"
                                       : isCheckedKing
@@ -807,7 +881,7 @@ export default function ChronoChessPage() {
                                 >
                                   <ChessPiece
                                     piece={piece}
-                                    className="w-[22px] h-[22px]"
+                                    className="w-[78%] h-[78%]"
                                   />
 
                                   {isLegalDest && !isCapture && (
@@ -855,6 +929,63 @@ export default function ChronoChessPage() {
           onHoverMove={setHoveredMove}
           onHoverThreat={setHoveredThreat}
         />
+      </div>
+
+      {/* Mobile Sticky Bottom Quick-Bar */}
+      <div className="xl:hidden fixed bottom-0 inset-x-0 z-30 bg-neutral-950/95 backdrop-blur-md border-t border-neutral-800 px-3 py-2 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700 text-xs font-mono font-semibold shrink-0">
+            {coachAnalysis
+              ? `${coachAnalysis.eval_score >= 0 ? "+" : ""}${(
+                  coachAnalysis.eval_score / 100
+                ).toFixed(1)}`
+              : "0.0"}
+          </span>
+          {coachEnabled && topCandidate ? (
+            <span className="text-xs font-mono text-neutral-200 truncate">
+              {topCandidate.notation}
+            </span>
+          ) : (
+            <span className="text-xs text-neutral-400 truncate">
+              {summary.is_white_turn ? "White" : "Black"} · P{summary.present_ply}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {coachEnabled &&
+            topCandidate &&
+            isHumanTurn &&
+            !isGameOver &&
+            !aiThinking && (
+              <button
+                type="button"
+                onClick={() => executeMove(topCandidate.mv)}
+                className="touch-manipulation px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+              >
+                Play Hint
+              </button>
+            )}
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={moveHistory.length === 0 || aiThinking}
+            className="touch-manipulation px-2.5 py-1.5 rounded-lg bg-neutral-900 border border-neutral-700 disabled:opacity-40 text-xs font-medium cursor-pointer"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              document
+                .getElementById("coach-sidebar")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" })
+            }
+            className="touch-manipulation px-2.5 py-1.5 rounded-lg bg-neutral-800 border border-neutral-700 text-xs font-medium cursor-pointer"
+          >
+            Coach
+          </button>
+        </div>
       </div>
 
       {/* Pawn Promotion Modal */}
