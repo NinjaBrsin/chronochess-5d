@@ -411,7 +411,7 @@ fn generate_sliding_moves<V: MultiverseView>(
 
 /// Fast geometric check for whether `piece` at `origin` directly attacks `target`
 /// along a valid 4-axis capture path (without allocating a move vector).
-fn piece_attacks_coord<V: MultiverseView>(
+pub fn piece_attacks_coord<V: MultiverseView>(
     view: &V,
     origin: Coord5D,
     piece: Piece,

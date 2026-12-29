@@ -222,8 +222,8 @@ npm run dev --prefix web
 - [x] **Step 1 — Environment & Hello WASM:** `.idx/dev.nix`, `engine` crate, `web` Next.js scaffold, and initial timeline board renderer.
 - [x] **Step 2 — 4-Axis Move Generation (`movegen.rs`):** Implement `Move5D`, spatial/temporal/multiversal stepping & sliding vectors, and cross-timeline check detection.
 - [x] **Step 3 — Timeline Branching & Turn Progression (`multiverse.rs`):** Implement `make_move()`, historical board cloning onto new timeline IDs, `present_ply` advancement, and undo stack.
-- [ ] **Step 4 — Interactive Playable UI (`web/app/page.tsx`):** Add click-to-select piece, highlight valid destination squares across all visible `(timeline, ply)` boards, timeline branch connectors, and game mode selector (2P / Casual AI / Hard AI).
-- [ ] **Step 5 — AI Engine, Web Worker & Coach Sidebar (`ai.rs` + `ai-worker.js`):** Implement Alpha-Beta search, heuristic evaluator, threat detector, and the live AI Assistant sidebar showing top-3 moves and evaluation score.
+- [x] **Step 4 — Interactive Playable UI (`web/app/page.tsx`):** Add click-to-select piece, highlight valid destination squares across all visible `(timeline, ply)` boards, timeline branch connectors, and game mode selector (2P / Casual AI / Hard AI).
+- [x] **Step 5 — AI Engine, Web Worker & Coach Sidebar (`ai.rs` + `ai-worker.js`):** Implement Alpha-Beta search, heuristic evaluator, threat detector, and the live AI Assistant sidebar showing top-3 moves and evaluation score.
 
 ### Strict Rules for AI Assistants Continuing This Project
 1. **Complete Files Only:** Always provide complete, copy-pasteable files—never use `// TODO` or truncated snippets.

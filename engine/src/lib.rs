@@ -1,7 +1,9 @@
+pub mod ai;
 pub mod board;
 pub mod movegen;
 pub mod multiverse;
 
+use ai::analyze_position;
 use board::{Coord5D, Move5D};
 use multiverse::MultiverseState;
 use wasm_bindgen::prelude::*;
@@ -102,6 +104,11 @@ impl Multiverse {
     pub fn get_state_summary_json(&self) -> Result<JsValue, JsValue> {
         serde_wasm_bindgen::to_value(&self.state.state_summary())
             .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn get_ai_analysis(&self, depth: u8, top_n: usize) -> Result<JsValue, JsValue> {
+        let analysis = analyze_position(&self.state, depth, top_n);
+        serde_wasm_bindgen::to_value(&analysis).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 }
 
@@ -315,5 +322,58 @@ mod tests {
         assert_eq!(state.active_timelines, vec![0, 1]);
         assert_eq!(state.all_timeline_ids(), vec![0, 1, 2]);
         assert!(!state.timelines.get(&2).unwrap().active);
+    }
+
+    #[test]
+    fn ai_finds_top_moves_and_detects_cross_timeline_threat() {
+        let mut boards = FxHashMap::default();
+        let mut b0 = Board2D::empty(true);
+        b0.set(4, 0, Piece::WhiteKing);
+        b0.set(0, 0, Piece::WhiteRook);
+        b0.set(4, 7, Piece::BlackKing);
+
+        let mut b1 = Board2D::empty(true);
+        b1.set(4, 0, Piece::BlackQueen);
+        b1.set(4, 7, Piece::BlackKing);
+
+        boards.insert((0, 0), b0);
+        boards.insert((1, 0), b1);
+
+        let mut timelines = FxHashMap::default();
+        timelines.insert(
+            0,
+            TimelineInfo {
+                id: 0,
+                start_ply: 0,
+                tip_ply: 0,
+                created_by_white: true,
+                active: true,
+            },
+        );
+        timelines.insert(
+            1,
+            TimelineInfo {
+                id: 1,
+                start_ply: 0,
+                tip_ply: 0,
+                created_by_white: true,
+                active: true,
+            },
+        );
+
+        let state = MultiverseState::from_boards(boards, timelines);
+        let analysis = analyze_position(&state, 2, 3);
+        assert!(!analysis.best_moves.is_empty());
+        assert!(!analysis.threats.is_empty());
+        assert!(analysis.threats.iter().any(|t| t.is_direct_check));
+        // Best move should capture the BlackQueen across timeline +1 with the WhiteKing!
+        assert_eq!(
+            analysis.best_moves[0].mv,
+            Move5D {
+                from: coord(0, 0, 4, 0),
+                to: coord(1, 0, 4, 0),
+                promotion: None,
+            }
+        );
     }
 }
