@@ -277,8 +277,9 @@ impl MultiverseState {
             return false;
         };
 
-        // If the turn passes to the opponent, no friendly King anywhere may remain in check.
-        if sim.is_white_turn() != moving_white {
+        // If the turn passes to the opponent, or the current player has no pseudo-legal
+        // moves remaining in the turn, no friendly King anywhere may remain in check.
+        if sim.is_white_turn() != moving_white || !Self::has_any_pseudo_legal_moves(&sim, moving_white) {
             return !is_king_in_check(&sim, moving_white);
         }
 
@@ -304,6 +305,38 @@ impl MultiverseState {
             }
         }
         true
+    }
+
+    fn has_any_pseudo_legal_moves(state: &Self, for_white: bool) -> bool {
+        for &tid in &state.all_timeline_ids() {
+            let Some(info) = state.timelines.get(&tid) else {
+                continue;
+            };
+            let ply = info.tip_ply;
+            let Some(board) = state.boards.get(&(tid, ply)) else {
+                continue;
+            };
+            if board.is_white_turn != for_white {
+                continue;
+            }
+            for y in 0..8u8 {
+                for x in 0..8u8 {
+                    if !board.squares[(y as usize) * 8 + (x as usize)].is_color(for_white) {
+                        continue;
+                    }
+                    let from = Coord5D {
+                        timeline: tid,
+                        ply,
+                        x,
+                        y,
+                    };
+                    if !generate_pseudo_legal_moves_for_piece(state, from).is_empty() {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// Applies `mv` to this multiverse state and returns `(branched, touched_timeline_ids)`.

@@ -333,6 +333,7 @@ mod tests {
         b0.set(4, 7, Piece::BlackKing);
 
         let mut b1 = Board2D::empty(true);
+        b1.set(0, 7, Piece::WhiteKing);
         b1.set(4, 0, Piece::BlackQueen);
         b1.set(4, 7, Piece::BlackKing);
 
