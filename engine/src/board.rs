@@ -14,6 +14,16 @@ pub struct Coord5D {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug)]
+pub enum PieceKind {
+    Pawn,
+    Knight,
+    Bishop,
+    Rook,
+    Queen,
+    King,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug)]
 pub enum Piece {
     Empty,
     WhitePawn,
@@ -58,6 +68,67 @@ impl Piece {
                 | Piece::BlackKing
         )
     }
+
+    pub fn is_color(self, white: bool) -> bool {
+        if white {
+            self.is_white()
+        } else {
+            self.is_black()
+        }
+    }
+
+    pub fn kind(self) -> Option<PieceKind> {
+        match self {
+            Piece::Empty => None,
+            Piece::WhitePawn | Piece::BlackPawn => Some(PieceKind::Pawn),
+            Piece::WhiteKnight | Piece::BlackKnight => Some(PieceKind::Knight),
+            Piece::WhiteBishop | Piece::BlackBishop => Some(PieceKind::Bishop),
+            Piece::WhiteRook | Piece::BlackRook => Some(PieceKind::Rook),
+            Piece::WhiteQueen | Piece::BlackQueen => Some(PieceKind::Queen),
+            Piece::WhiteKing | Piece::BlackKing => Some(PieceKind::King),
+        }
+    }
+
+    pub fn from_kind(kind: PieceKind, white: bool) -> Self {
+        match (kind, white) {
+            (PieceKind::Pawn, true) => Piece::WhitePawn,
+            (PieceKind::Knight, true) => Piece::WhiteKnight,
+            (PieceKind::Bishop, true) => Piece::WhiteBishop,
+            (PieceKind::Rook, true) => Piece::WhiteRook,
+            (PieceKind::Queen, true) => Piece::WhiteQueen,
+            (PieceKind::King, true) => Piece::WhiteKing,
+            (PieceKind::Pawn, false) => Piece::BlackPawn,
+            (PieceKind::Knight, false) => Piece::BlackKnight,
+            (PieceKind::Bishop, false) => Piece::BlackBishop,
+            (PieceKind::Rook, false) => Piece::BlackRook,
+            (PieceKind::Queen, false) => Piece::BlackQueen,
+            (PieceKind::King, false) => Piece::BlackKing,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug)]
+pub struct Move5D {
+    pub from: Coord5D,
+    pub to: Coord5D,
+    pub promotion: Option<Piece>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
+pub enum GameStatus {
+    Ongoing,
+    Check,
+    Checkmate,
+    Stalemate,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
+pub struct TimelineInfo {
+    pub id: i32,
+    pub start_ply: u32,
+    pub tip_ply: u32,
+    pub created_by_white: bool,
+    pub active: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -68,6 +139,13 @@ pub struct Board2D {
 }
 
 impl Board2D {
+    pub fn empty(is_white_turn: bool) -> Self {
+        Self {
+            squares: vec![Piece::Empty; 64],
+            is_white_turn,
+        }
+    }
+
     pub fn standard_start() -> Self {
         use Piece::*;
         let mut squares = vec![Empty; 64];
@@ -111,5 +189,28 @@ impl Board2D {
         } else {
             None
         }
+    }
+
+    pub fn set(&mut self, x: u8, y: u8, piece: Piece) {
+        if x < 8 && y < 8 {
+            self.squares[(y as usize) * 8 + (x as usize)] = piece;
+        }
+    }
+
+    pub fn find_kings(&self, white: bool) -> Vec<(u8, u8)> {
+        let target = if white {
+            Piece::WhiteKing
+        } else {
+            Piece::BlackKing
+        };
+        let mut kings = Vec::new();
+        for y in 0..8u8 {
+            for x in 0..8u8 {
+                if self.squares[(y as usize) * 8 + (x as usize)] == target {
+                    kings.push((x, y));
+                }
+            }
+        }
+        kings
     }
 }

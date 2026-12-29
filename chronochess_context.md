@@ -7,7 +7,7 @@
 ## 1. Project Overview & Product Vision
 
 - **Official Project Name:** **ChronoChess 5D** (100% original branding)
-- **Core Objective:** Build a complete, playable, browser-based **5D Multiverse Chess game** featuring a **dual-difficulty AI opponent** and a **real-time AI Coach / Gameplay Assistant**, hosted directly on **Vercel** (Free/Hobby tier).
+- **Core Objective:** Build a complete, playable, browser-based **5D Multiverse Chess game** featuring a **dual-difficulty AI opponent** and a **real-time AI Coach / Gameplay Assistant**, hosted directly on **GitHub Pages** (`https://ninjabrsin.github.io/chronochess-5d/`).
 - **Web-First Standalone Architecture:** Everything—the 4-axis multiverse rules referee, legal move generator, AI search engine, and interactive multi-timeline UI—runs natively inside the client's web browser via **Rust compiled to WebAssembly (WASM)** + **Next.js**. There is zero reliance on Python servers, GPU training, OCR, or desktop overlays.
 
 ### Target Features & Game Modes
@@ -21,8 +21,8 @@
 
 ### Developer Profile & Environment
 - **Developer Workflow:** AI-first code generation; developer focuses on architecture, testing, and integration.
-- **Cloud IDE:** **Firebase Studio (Project IDX)** (Linux + Nix environment).
-- **Deployment Target:** **Vercel** (Static/Frontend hosting with pre-compiled `.wasm` committed to Git).
+- **IDE:** **GitHub Codespaces** / **Google Antigravity** (local + cloud Git workflow).
+- **Deployment Target:** **GitHub Pages** (static Next.js export via `.github/workflows/deploy.yml`).
 
 ---
 
@@ -213,15 +213,15 @@ rm -f web/wasm/.gitignore
 # Run local dev server
 npm run dev --prefix web
 ```
-- **Vercel Deployment:** Push to GitHub (including `web/wasm/`), import repo in Vercel, set **Root Directory** to `web`, and deploy.
+- **GitHub Pages Deployment:** Push to GitHub; `.github/workflows/deploy.yml` runs `cargo test`, builds `web/wasm/` via `wasm-pack`, runs `GITHUB_PAGES=true npm run build --prefix web` (`output: "export"`), and deploys `web/out/` to GitHub Pages.
 
 ---
 
 ## 8. Development Roadmap & Next Prompts for Gemini
 
 - [x] **Step 1 — Environment & Hello WASM:** `.idx/dev.nix`, `engine` crate, `web` Next.js scaffold, and initial timeline board renderer.
-- [ ] **Step 2 — 4-Axis Move Generation (`movegen.rs`):** Implement `Move5D`, spatial/temporal/multiversal stepping & sliding vectors, and cross-timeline check detection.
-- [ ] **Step 3 — Timeline Branching & Turn Progression (`multiverse.rs`):** Implement `make_move()`, historical board cloning onto new timeline IDs, `present_ply` advancement, and undo stack.
+- [x] **Step 2 — 4-Axis Move Generation (`movegen.rs`):** Implement `Move5D`, spatial/temporal/multiversal stepping & sliding vectors, and cross-timeline check detection.
+- [x] **Step 3 — Timeline Branching & Turn Progression (`multiverse.rs`):** Implement `make_move()`, historical board cloning onto new timeline IDs, `present_ply` advancement, and undo stack.
 - [ ] **Step 4 — Interactive Playable UI (`web/app/page.tsx`):** Add click-to-select piece, highlight valid destination squares across all visible `(timeline, ply)` boards, timeline branch connectors, and game mode selector (2P / Casual AI / Hard AI).
 - [ ] **Step 5 — AI Engine, Web Worker & Coach Sidebar (`ai.rs` + `ai-worker.js`):** Implement Alpha-Beta search, heuristic evaluator, threat detector, and the live AI Assistant sidebar showing top-3 moves and evaluation score.
 
