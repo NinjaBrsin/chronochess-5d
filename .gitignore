@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+web/node_modules/
+
+# Next.js build output
+web/.next/
+web/out/
+
+# Rust build artifacts
+engine/target/
+
+# OS & editor files
+.DS_Store
+*.swp
+.env*.local
+
+# Note: web/wasm/ is intentionally tracked so Vercel can deploy the pre-compiled WASM bundle.

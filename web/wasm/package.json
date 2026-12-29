@@ -1,0 +1,15 @@
+{
+  "name": "chess_5d_engine",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "chess_5d_engine_bg.wasm",
+    "chess_5d_engine.js",
+    "chess_5d_engine.d.ts"
+  ],
+  "main": "chess_5d_engine.js",
+  "types": "chess_5d_engine.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
