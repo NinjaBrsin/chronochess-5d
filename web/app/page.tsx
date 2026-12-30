@@ -23,6 +23,14 @@ import type {
 } from "../types/chess5d";
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"];
+const AUTOSAVE_KEY = "chronochess_autosave_v1";
+
+interface AutoSaveState {
+  replayCode: string;
+  gameMode: GameMode;
+  humanIsWhite: boolean;
+  coachEnabled: boolean;
+}
 
 interface WasmModule {
   default: () => Promise<unknown>;
@@ -73,6 +81,7 @@ export default function ChronoChessPage() {
   const workerRef = useRef<Worker | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const boardElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const hydratedRef = useRef<boolean>(false);
   const requestIdRef = useRef<number>(0);
   const pendingResolversRef = useRef<
     Map<
@@ -227,17 +236,64 @@ export default function ChronoChessPage() {
         setIsError(false);
         setStatus("Rust WASM Engine Ready");
 
-        // Auto-load ?g= or ?h= from QR scan / shared URL
+        // 1. Auto-load ?g= or ?h= from QR scan / shared URL (takes priority over autosave)
+        let loadedFromUrl = false;
         if (typeof window !== "undefined" && window.location.search) {
           const params = new URLSearchParams(window.location.search);
           if (params.has("g") || params.has("h")) {
             try {
               await applyReplayInput(window.location.search);
+              loadedFromUrl = true;
             } catch (loadErr) {
               console.warn("Could not load shared game from URL:", loadErr);
             }
           }
         }
+
+        // 2. Otherwise restore previous game & settings from localStorage
+        if (!loadedFromUrl && typeof window !== "undefined") {
+          try {
+            const rawSaved = window.localStorage.getItem(AUTOSAVE_KEY);
+            if (rawSaved) {
+              const saved = JSON.parse(rawSaved) as Partial<AutoSaveState>;
+              if (
+                saved.gameMode === "2p" ||
+                saved.gameMode === "casual" ||
+                saved.gameMode === "hard"
+              ) {
+                setGameMode(saved.gameMode);
+              }
+              if (typeof saved.humanIsWhite === "boolean") {
+                setHumanIsWhite(saved.humanIsWhite);
+              }
+              if (typeof saved.coachEnabled === "boolean") {
+                setCoachEnabled(saved.coachEnabled);
+              }
+              if (
+                typeof saved.replayCode === "string" &&
+                saved.replayCode.length > 0 &&
+                multiverseRef.current
+              ) {
+                const decodedMoves = multiverseRef.current.load_replay_code(
+                  saved.replayCode
+                );
+                const nextLog = buildMoveLogFromMoves(wasm, decodedMoves);
+                setMoveHistory(decodedMoves);
+                setMoveLog(nextLog);
+                syncFromEngine();
+              }
+            }
+          } catch (restoreErr) {
+            console.warn("Could not restore autosaved game:", restoreErr);
+            try {
+              window.localStorage.removeItem(AUTOSAVE_KEY);
+            } catch {
+              // Ignore storage error
+            }
+          }
+        }
+
+        hydratedRef.current = true;
 
         try {
           const worker = new Worker(
@@ -274,12 +330,29 @@ export default function ChronoChessPage() {
 
     return () => {
       mounted = false;
+      hydratedRef.current = false;
       workerRef.current?.terminate();
       workerRef.current = null;
       multiverseRef.current?.free();
       multiverseRef.current = null;
     };
-  }, [applyReplayInput, syncFromEngine]);
+  }, [applyReplayInput, buildMoveLogFromMoves, syncFromEngine]);
+
+  // Persist current game state & settings across page refreshes
+  useEffect(() => {
+    if (!hydratedRef.current || typeof window === "undefined") return;
+    try {
+      const payload: AutoSaveState = {
+        replayCode: summary.replay_code,
+        gameMode,
+        humanIsWhite,
+        coachEnabled,
+      };
+      window.localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [summary.replay_code, gameMode, humanIsWhite, coachEnabled]);
 
   const runAnalysis = useCallback(
     (moves: Move5D[], depth: number, topN: number): Promise<AiAnalysis> => {
