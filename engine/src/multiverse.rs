@@ -2,6 +2,7 @@ use crate::board::{Board2D, Coord5D, GameStatus, Move5D, Piece, TimelineInfo};
 use crate::movegen::{
     generate_pseudo_legal_moves_for_piece, is_coord_attacked, is_king_in_check, MultiverseView,
 };
+use crate::replay::{compute_path_hash, decode_replay_code, encode_moves_base62};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +14,7 @@ struct MultiverseSnapshot {
     present_ply: u32,
     next_pos_timeline: i32,
     next_neg_timeline: i32,
+    moves_played: Vec<Move5D>,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -24,6 +26,7 @@ pub struct MoveOutcome {
     pub is_white_turn: bool,
     pub in_check: bool,
     pub game_status: GameStatus,
+    pub path_hash: String,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -34,6 +37,8 @@ pub struct StateSummary {
     pub is_white_turn: bool,
     pub in_check: bool,
     pub game_status: GameStatus,
+    pub path_hash: String,
+    pub replay_code: String,
 }
 
 #[derive(Clone)]
@@ -44,6 +49,7 @@ pub struct MultiverseState {
     pub present_ply: u32,
     next_pos_timeline: i32,
     next_neg_timeline: i32,
+    pub moves_played: Vec<Move5D>,
     history: Vec<MultiverseSnapshot>,
 }
 
@@ -87,6 +93,7 @@ impl MultiverseState {
             present_ply: 0,
             next_pos_timeline: 1,
             next_neg_timeline: -1,
+            moves_played: Vec::new(),
             history: Vec::new(),
         }
     }
@@ -106,6 +113,7 @@ impl MultiverseState {
             present_ply: 0,
             next_pos_timeline: max_pos + 1,
             next_neg_timeline: min_neg - 1,
+            moves_played: Vec::new(),
             history: Vec::new(),
         };
         state.recompute_present();
@@ -193,6 +201,7 @@ impl MultiverseState {
 
         self.push_snapshot();
         let (branched, _) = self.apply_move_unchecked(mv)?;
+        self.moves_played.push(mv);
 
         let is_white_turn = self.is_white_turn();
         let in_check = self.is_in_check(is_white_turn);
@@ -206,6 +215,7 @@ impl MultiverseState {
             is_white_turn,
             in_check,
             game_status,
+            path_hash: self.path_hash(),
         })
     }
 
@@ -219,7 +229,22 @@ impl MultiverseState {
         self.present_ply = snapshot.present_ply;
         self.next_pos_timeline = snapshot.next_pos_timeline;
         self.next_neg_timeline = snapshot.next_neg_timeline;
+        self.moves_played = snapshot.moves_played;
         true
+    }
+
+    pub fn path_hash(&self) -> String {
+        compute_path_hash(&self.moves_played)
+    }
+
+    pub fn replay_code(&self) -> String {
+        encode_moves_base62(&self.moves_played).unwrap_or_default()
+    }
+
+    pub fn load_replay_code(&mut self, code: &str) -> Result<Vec<Move5D>, String> {
+        let (new_state, decoded_moves) = decode_replay_code(code)?;
+        *self = new_state;
+        Ok(decoded_moves)
     }
 
     pub fn game_status(&self) -> GameStatus {
@@ -244,6 +269,8 @@ impl MultiverseState {
             is_white_turn,
             in_check: self.is_in_check(is_white_turn),
             game_status: self.game_status(),
+            path_hash: self.path_hash(),
+            replay_code: self.replay_code(),
         }
     }
 
@@ -255,6 +282,7 @@ impl MultiverseState {
             present_ply: self.present_ply,
             next_pos_timeline: self.next_pos_timeline,
             next_neg_timeline: self.next_neg_timeline,
+            moves_played: Vec::new(),
             history: Vec::new(),
         }
     }
@@ -267,6 +295,7 @@ impl MultiverseState {
             present_ply: self.present_ply,
             next_pos_timeline: self.next_pos_timeline,
             next_neg_timeline: self.next_neg_timeline,
+            moves_played: self.moves_played.clone(),
         });
     }
 

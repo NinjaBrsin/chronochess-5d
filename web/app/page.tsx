@@ -3,6 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChessPiece } from "../components/ChessPiece";
 import { CoachSidebar } from "../components/CoachSidebar";
+import { ShareReplayModal } from "../components/ShareReplayModal";
+import {
+  checkAndRegisterDiscovery,
+  resolveShareInput,
+  type DiscoveryResult,
+} from "../lib/discovery";
 import type {
   AiAnalysis,
   Board2D,
@@ -92,6 +98,8 @@ export default function ChronoChessPage() {
     is_white_turn: true,
     in_check: false,
     game_status: "Ongoing",
+    path_hash: "0000000000",
+    replay_code: "",
   });
   const [timelineInfos, setTimelineInfos] = useState<Record<number, TimelineInfo>>({});
   const [boards, setBoards] = useState<Record<string, Board2D>>({});
@@ -113,6 +121,10 @@ export default function ChronoChessPage() {
     attacker: Coord5D;
     king: Coord5D;
   } | null>(null);
+  const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
+  const [discoveryBadge, setDiscoveryBadge] = useState<DiscoveryResult | null>(
+    null
+  );
 
   const syncFromEngine = useCallback(() => {
     const mv = multiverseRef.current;
@@ -147,6 +159,56 @@ export default function ChronoChessPage() {
     setPendingPromotions(null);
   }, []);
 
+  const buildMoveLogFromMoves = useCallback(
+    (wasm: WasmModule, moves: Move5D[]): MoveLogItem[] => {
+      const log: MoveLogItem[] = [];
+      const temp = new wasm.Multiverse();
+      try {
+        for (const mv of moves) {
+          const originBoard = temp.get_board_json(mv.from.timeline, mv.from.ply);
+          const movingPiece =
+            originBoard?.squares[mv.from.y * 8 + mv.from.x] ?? "Empty";
+          const outcome = temp.make_move(mv);
+          log.push({
+            plyLabel: `T${formatTimelineId(mv.from.timeline)} P${mv.from.ply}`,
+            notation: formatMoveShort(mv, movingPiece),
+            branched: outcome.branched,
+            byWhite: movingPiece.startsWith("White"),
+          });
+        }
+      } finally {
+        temp.free();
+      }
+      return log;
+    },
+    []
+  );
+
+  const applyReplayInput = useCallback(
+    async (rawInput: string) => {
+      const engine = multiverseRef.current;
+      const wasm = wasmRef.current;
+      if (!engine || !wasm) {
+        throw new Error("WASM engine is still loading.");
+      }
+
+      const { replayCode } = await resolveShareInput(rawInput);
+      const decodedMoves = engine.load_replay_code(replayCode);
+      const nextLog = buildMoveLogFromMoves(wasm, decodedMoves);
+
+      // Pause bot automation when loading an arbitrary snapshot so the player inspects/plays freely
+      setGameMode("2p");
+      setMoveHistory(decodedMoves);
+      setMoveLog(nextLog);
+      setCoachAnalysis(null);
+      setDiscoveryBadge(null);
+      setHoveredMove(null);
+      setHoveredThreat(null);
+      syncFromEngine();
+    },
+    [buildMoveLogFromMoves, syncFromEngine]
+  );
+
   // Initialize WASM engine and Web Worker
   useEffect(() => {
     let mounted = true;
@@ -164,6 +226,18 @@ export default function ChronoChessPage() {
         syncFromEngine();
         setIsError(false);
         setStatus("Rust WASM Engine Ready");
+
+        // Auto-load ?g= or ?h= from QR scan / shared URL
+        if (typeof window !== "undefined" && window.location.search) {
+          const params = new URLSearchParams(window.location.search);
+          if (params.has("g") || params.has("h")) {
+            try {
+              await applyReplayInput(window.location.search);
+            } catch (loadErr) {
+              console.warn("Could not load shared game from URL:", loadErr);
+            }
+          }
+        }
 
         try {
           const worker = new Worker(
@@ -205,7 +279,7 @@ export default function ChronoChessPage() {
       multiverseRef.current?.free();
       multiverseRef.current = null;
     };
-  }, [syncFromEngine]);
+  }, [applyReplayInput, syncFromEngine]);
 
   const runAnalysis = useCallback(
     (moves: Move5D[], depth: number, topN: number): Promise<AiAnalysis> => {
@@ -264,6 +338,22 @@ export default function ChronoChessPage() {
         ]);
         setHoveredMove(null);
         syncFromEngine();
+
+        const nextSummary = engine.get_state_summary_json();
+        checkAndRegisterDiscovery(
+          nextSummary.path_hash,
+          nextSummary.replay_code
+        )
+          .then((res) => {
+            if (res.isNew) {
+              setDiscoveryBadge(res);
+            } else {
+              setDiscoveryBadge(null);
+            }
+          })
+          .catch(() => {
+            // Non-blocking discovery check
+          });
       } catch (err) {
         console.error("Move rejected:", err);
       }
@@ -380,6 +470,7 @@ export default function ChronoChessPage() {
     if (popped > 0) {
       setMoveHistory((prev) => prev.slice(0, prev.length - popped));
       setMoveLog((prev) => prev.slice(0, prev.length - popped));
+      setDiscoveryBadge(null);
       syncFromEngine();
     }
   };
@@ -393,6 +484,7 @@ export default function ChronoChessPage() {
     setMoveHistory([]);
     setMoveLog([]);
     setCoachAnalysis(null);
+    setDiscoveryBadge(null);
     setHoveredMove(null);
     setHoveredThreat(null);
     syncFromEngine();
@@ -597,6 +689,14 @@ export default function ChronoChessPage() {
             >
               New
             </button>
+
+            <button
+              type="button"
+              onClick={() => setShareModalOpen(true)}
+              className="touch-manipulation flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition-colors cursor-pointer"
+            >
+              QR / Load
+            </button>
           </div>
         </div>
       </header>
@@ -613,6 +713,20 @@ export default function ChronoChessPage() {
         <span className="px-2.5 py-1 rounded-full text-xs font-mono bg-neutral-900 text-indigo-300 border border-neutral-700">
           Active: {summary.active_timelines.map(formatTimelineId).join(", ")}
         </span>
+        <button
+          type="button"
+          onClick={() => setShareModalOpen(true)}
+          title="Open QR Snapshot & Replay Code"
+          className="touch-manipulation px-2.5 py-1 rounded-full text-xs font-mono bg-neutral-900 hover:bg-neutral-800 text-sky-300 border border-sky-800/70 cursor-pointer transition-colors"
+        >
+          #{summary.path_hash}
+        </button>
+
+        {discoveryBadge && discoveryBadge.hash === summary.path_hash && (
+          <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-950/90 text-amber-200 border border-amber-500/70 animate-pulse">
+            ★ {discoveryBadge.scope === "global" ? "World First Discovery!" : "New Discovery!"}
+          </span>
+        )}
 
         {!isGameOver &&
           playableTips.map((tip) => (
@@ -976,6 +1090,13 @@ export default function ChronoChessPage() {
           </button>
           <button
             type="button"
+            onClick={() => setShareModalOpen(true)}
+            className="touch-manipulation px-2.5 py-1.5 rounded-lg bg-neutral-800 border border-neutral-700 text-xs font-medium cursor-pointer"
+          >
+            QR
+          </button>
+          <button
+            type="button"
             onClick={() =>
               document
                 .getElementById("coach-sidebar")
@@ -987,6 +1108,18 @@ export default function ChronoChessPage() {
           </button>
         </div>
       </div>
+
+      {/* Share, Replay & QR Snapshot Modal */}
+      <ShareReplayModal
+        isOpen={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        pathHash={summary.path_hash}
+        replayCode={summary.replay_code}
+        presentPly={summary.present_ply}
+        timelineCount={summary.all_timelines.length}
+        moveCount={moveHistory.length}
+        onLoadInput={applyReplayInput}
+      />
 
       {/* Pawn Promotion Modal */}
       {pendingPromotions && (

@@ -47,11 +47,12 @@ jobs:
           cache-dependency-path: "web/package-lock.json"
 
       - name: Install web dependencies
-        run: npm ci --prefix web
+        run: npm install --prefix web
 
       - name: Build static Next.js site for GitHub Pages
         env:
           GITHUB_PAGES: "true"
+          NEXT_PUBLIC_DISCOVERY_API_URL: ${{ vars.NEXT_PUBLIC_DISCOVERY_API_URL }}
         run: npm run build --prefix web
 
       - name: Add .nojekyll for GitHub Pages

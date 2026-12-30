@@ -2,6 +2,7 @@ pub mod ai;
 pub mod board;
 pub mod movegen;
 pub mod multiverse;
+pub mod replay;
 
 use ai::analyze_position;
 use board::{Coord5D, Move5D};
@@ -109,6 +110,22 @@ impl Multiverse {
     pub fn get_ai_analysis(&self, depth: u8, top_n: usize) -> Result<JsValue, JsValue> {
         let analysis = analyze_position(&self.state, depth, top_n);
         serde_wasm_bindgen::to_value(&analysis).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn get_path_hash(&self) -> String {
+        self.state.path_hash()
+    }
+
+    pub fn get_replay_code(&self) -> String {
+        self.state.replay_code()
+    }
+
+    pub fn load_replay_code(&mut self, code: &str) -> Result<JsValue, JsValue> {
+        let moves = self
+            .state
+            .load_replay_code(code)
+            .map_err(|e| JsValue::from_str(&e))?;
+        serde_wasm_bindgen::to_value(&moves).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 }
 
@@ -376,5 +393,83 @@ mod tests {
                 promotion: None,
             }
         );
+    }
+
+    #[test]
+    fn move_path_hash_is_deterministic_and_alphanumeric() {
+        let mut mv1 = Multiverse::new();
+        let mut mv2 = Multiverse::new();
+
+        let d2_d4 = Move5D {
+            from: coord(0, 0, 3, 1),
+            to: coord(0, 0, 3, 3),
+            promotion: None,
+        };
+        let e2_e4 = Move5D {
+            from: coord(0, 0, 4, 1),
+            to: coord(0, 0, 4, 3),
+            promotion: None,
+        };
+
+        mv1.state.make_move(d2_d4).unwrap();
+        mv2.state.make_move(d2_d4).unwrap();
+
+        let h1 = mv1.get_path_hash();
+        let h2 = mv2.get_path_hash();
+        assert_eq!(h1, h2);
+        assert_eq!(h1.len(), 10);
+        assert!(h1.chars().all(|c| c.is_ascii_alphanumeric()));
+
+        let mut mv3 = Multiverse::new();
+        mv3.state.make_move(e2_e4).unwrap();
+        assert_ne!(h1, mv3.get_path_hash());
+    }
+
+    #[test]
+    fn base62_replay_roundtrips_multi_timeline_branching_game() {
+        let mut mv = Multiverse::new();
+
+        mv.state
+            .make_move(Move5D {
+                from: coord(0, 0, 6, 0),
+                to: coord(0, 0, 5, 2),
+                promotion: None,
+            })
+            .unwrap();
+        mv.state
+            .make_move(Move5D {
+                from: coord(0, 1, 1, 7),
+                to: coord(0, 1, 2, 5),
+                promotion: None,
+            })
+            .unwrap();
+        // Branch into T+1
+        mv.state
+            .make_move(Move5D {
+                from: coord(0, 2, 5, 2),
+                to: coord(0, 0, 7, 2),
+                promotion: None,
+            })
+            .unwrap();
+        // Play on the newly branched timeline T+1
+        mv.state
+            .make_move(Move5D {
+                from: coord(1, 1, 4, 6),
+                to: coord(1, 1, 4, 4),
+                promotion: None,
+            })
+            .unwrap();
+
+        let original_hash = mv.get_path_hash();
+        let code = mv.get_replay_code();
+        assert_eq!(code.len(), 8);
+        assert!(code.chars().all(|c| c.is_ascii_alphanumeric()));
+
+        let mut replayed = Multiverse::new();
+        let decoded = replayed.state.load_replay_code(&code).expect("replay succeeds");
+        assert_eq!(decoded.len(), 4);
+        assert_eq!(replayed.get_path_hash(), original_hash);
+        assert_eq!(replayed.get_active_timelines(), vec![0, 1]);
+        assert_eq!(replayed.get_present_ply(), 2);
     }
 }

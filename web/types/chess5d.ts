@@ -49,6 +49,7 @@ export interface MoveOutcome {
   is_white_turn: boolean;
   in_check: boolean;
   game_status: GameStatus;
+  path_hash: string;
 }
 
 export interface StateSummary {
@@ -58,6 +59,8 @@ export interface StateSummary {
   is_white_turn: boolean;
   in_check: boolean;
   game_status: GameStatus;
+  path_hash: string;
+  replay_code: string;
 }
 
 export interface CandidateMove {
@@ -103,6 +106,9 @@ export interface WasmMultiverseInstance {
   undo_move(): boolean;
   get_state_summary_json(): StateSummary;
   get_ai_analysis(depth: number, top_n: number): AiAnalysis;
+  get_path_hash(): string;
+  get_replay_code(): string;
+  load_replay_code(code: string): Move5D[];
 }
 
 export interface WorkerAnalyzeRequest {

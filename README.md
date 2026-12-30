@@ -19,6 +19,10 @@ A browser-based **5D Multiverse Chess** game with 4-axis movement, dynamic timel
   - **Game Modes:** `Local 2-Player`, `Casual AI` (Depth 1 with candidate variety), and `Tactical AI` (Depth 3 Iterative Deepening Alpha-Beta with Zobrist transposition table).
 - **AI Coach & Multiverse Eval (`web/components/CoachSidebar.tsx`):**
   - Real-time evaluation bar, cross-timeline threat alerts, and Top-3 candidate moves with timeline brackets (`[T0 P6]`, `[T-1→T0 P4]`), hover square highlights, and one-click **Play**.
+- **Move-Path Hash, Replay Codes & QR Snapshot Cards (`engine/src/replay.rs`, `web/components/ShareReplayModal.tsx`):**
+  - Deterministic 10-character alphanumeric Move-Path Hash (`#7kP9mQ2xB4`) and compact Base62 replay codes (`?g=...`).
+  - Save downloadable **QR PNG** snapshot cards, scan with a phone camera, or **Upload QR** images directly in the browser (`qrcode` + `jsqr`).
+  - Hybrid **"New Discovery!"** badge (works locally out of the box, with an optional free [Cloudflare Worker + KV](cloudflare/README.md) upgrade for anonymous global tracking).
 - **Responsive Desktop & Mobile UI (`web/app/page.tsx`):**
   - Original crisp monochrome SVG chess pieces, swipeable timeline rows, playable-board quick-jump chips, and a mobile quick-action bottom bar.
 
@@ -93,5 +97,5 @@ Pushing to GitHub triggers [.github/workflows/deploy.yml](.github/workflows/depl
 ## Open-Source Dependencies
 
 - **Rust:** `wasm-bindgen`, `serde`, `serde-wasm-bindgen`, `rustc-hash` (MIT / Apache-2.0)
-- **Web:** `next`, `react`, `react-dom`, `tailwindcss`, `eslint` (MIT), `typescript` (Apache-2.0)
+- **Web:** `next`, `react`, `react-dom`, `tailwindcss`, `eslint`, `qrcode` (MIT), `typescript`, `jsqr` (Apache-2.0)
 - **Assets:** Original inline SVG pieces and original Rust/TypeScript implementation.
