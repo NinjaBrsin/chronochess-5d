@@ -611,7 +611,7 @@ export default function ChronoChessPage() {
   const topCandidate = coachAnalysis?.best_moves?.[0] ?? null;
 
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100 px-3 py-4 md:p-6 pb-24 xl:pb-6 font-sans overflow-x-hidden">
+    <main className="min-h-screen bg-neutral-950 text-neutral-100 px-3 py-4 md:p-6 pb-24 xl:pb-6 font-sans overflow-x-clip">
       {/* Top Control Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 pb-3.5 mb-4">
         <div>
@@ -702,7 +702,7 @@ export default function ChronoChessPage() {
       </header>
 
       {/* Status Strip & Quick-Jump Pills */}
-      <div className="flex flex-wrap items-center gap-2 mb-4">
+      <div className="flex flex-wrap items-center gap-2 mb-4 md:sticky md:top-0 md:z-20 md:bg-neutral-950/95 md:backdrop-blur-sm md:py-2 md:-mx-2 md:px-2 md:border-b md:border-neutral-900">
         <span className="px-2.5 py-1 rounded-full text-xs font-mono bg-neutral-900 text-neutral-200 border border-neutral-700">
           Present: P{summary.present_ply}
         </span>

@@ -61,7 +61,7 @@ export function CoachSidebar({
   return (
     <aside
       id="coach-sidebar"
-      className="w-full xl:w-[340px] shrink-0 flex flex-col gap-3.5 bg-neutral-900/80 border border-neutral-800 rounded-xl p-4 h-fit"
+      className="w-full xl:w-[340px] shrink-0 flex flex-col gap-3.5 bg-neutral-900/90 border border-neutral-800 rounded-xl p-4 h-fit xl:sticky xl:top-14 xl:max-h-[calc(100vh-4.5rem)] xl:overflow-y-auto"
     >
       <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
         <div>
