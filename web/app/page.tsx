@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChessPiece } from "../components/ChessPiece";
 import { CoachSidebar } from "../components/CoachSidebar";
 import { ShareReplayModal } from "../components/ShareReplayModal";
+import { WikiModal } from "../components/WikiModal";
 import {
   checkAndRegisterDiscovery,
   resolveShareInput,
@@ -81,6 +82,8 @@ export default function ChronoChessPage() {
   const workerRef = useRef<Worker | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const boardElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const timelineRowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const wikiCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedRef = useRef<boolean>(false);
   const requestIdRef = useRef<number>(0);
   const pendingResolversRef = useRef<
@@ -120,17 +123,23 @@ export default function ChronoChessPage() {
 
   const [moveHistory, setMoveHistory] = useState<Move5D[]>([]);
   const [moveLog, setMoveLog] = useState<MoveLogItem[]>([]);
+  const [redoHistory, setRedoHistory] = useState<Move5D[]>([]);
+  const [redoLog, setRedoLog] = useState<MoveLogItem[]>([]);
 
   const [aiThinking, setAiThinking] = useState<boolean>(false);
   const [coachLoading, setCoachLoading] = useState<boolean>(false);
   const [coachAnalysis, setCoachAnalysis] = useState<AiAnalysis | null>(null);
 
   const [hoveredMove, setHoveredMove] = useState<Move5D | null>(null);
+  const [previewedMove, setPreviewedMove] = useState<Move5D | null>(null);
   const [hoveredThreat, setHoveredThreat] = useState<{
     attacker: Coord5D;
     king: Coord5D;
   } | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
+  const [wikiOpen, setWikiOpen] = useState<boolean>(false);
+  const [wikiPinned, setWikiPinned] = useState<boolean>(false);
+  const [mobileTipsOnly, setMobileTipsOnly] = useState<boolean>(false);
   const [discoveryBadge, setDiscoveryBadge] = useState<DiscoveryResult | null>(
     null
   );
@@ -209,9 +218,12 @@ export default function ChronoChessPage() {
       setGameMode("2p");
       setMoveHistory(decodedMoves);
       setMoveLog(nextLog);
+      setRedoHistory([]);
+      setRedoLog([]);
       setCoachAnalysis(null);
       setDiscoveryBadge(null);
       setHoveredMove(null);
+      setPreviewedMove(null);
       setHoveredThreat(null);
       syncFromEngine();
     },
@@ -409,7 +421,10 @@ export default function ChronoChessPage() {
             byWhite: movingPiece.startsWith("White"),
           },
         ]);
+        setRedoHistory([]);
+        setRedoLog([]);
         setHoveredMove(null);
+        setPreviewedMove(null);
         syncFromEngine();
 
         const nextSummary = engine.get_state_summary_json();
@@ -541,8 +556,47 @@ export default function ChronoChessPage() {
     }
 
     if (popped > 0) {
+      const removedMoves = moveHistory.slice(moveHistory.length - popped);
+      const removedLogs = moveLog.slice(moveLog.length - popped);
       setMoveHistory((prev) => prev.slice(0, prev.length - popped));
       setMoveLog((prev) => prev.slice(0, prev.length - popped));
+      setRedoHistory((prev) => [...prev, ...removedMoves.reverse()]);
+      setRedoLog((prev) => [...prev, ...removedLogs.reverse()]);
+      setPreviewedMove(null);
+      setDiscoveryBadge(null);
+      syncFromEngine();
+    }
+  };
+
+  const handleRedo = () => {
+    const engine = multiverseRef.current;
+    if (!engine || redoHistory.length === 0 || aiThinking) return;
+
+    let restored = 0;
+    if (engine.redo_move()) {
+      restored += 1;
+      if (
+        gameMode !== "2p" &&
+        engine.is_white_turn() !== humanIsWhite &&
+        redoHistory.length > 1 &&
+        engine.redo_move()
+      ) {
+        restored += 1;
+      }
+    }
+
+    if (restored > 0) {
+      const restoredMoves = redoHistory
+        .slice(redoHistory.length - restored)
+        .reverse();
+      const restoredLogs = redoLog
+        .slice(redoLog.length - restored)
+        .reverse();
+      setRedoHistory((prev) => prev.slice(0, prev.length - restored));
+      setRedoLog((prev) => prev.slice(0, prev.length - restored));
+      setMoveHistory((prev) => [...prev, ...restoredMoves]);
+      setMoveLog((prev) => [...prev, ...restoredLogs]);
+      setPreviewedMove(null);
       setDiscoveryBadge(null);
       syncFromEngine();
     }
@@ -556,9 +610,12 @@ export default function ChronoChessPage() {
     multiverseRef.current = new wasm.Multiverse();
     setMoveHistory([]);
     setMoveLog([]);
+    setRedoHistory([]);
+    setRedoLog([]);
     setCoachAnalysis(null);
     setDiscoveryBadge(null);
     setHoveredMove(null);
+    setPreviewedMove(null);
     setHoveredThreat(null);
     syncFromEngine();
   };
@@ -634,15 +691,22 @@ export default function ChronoChessPage() {
     setLegalMoves(moves);
   };
 
-  // Auto-scroll horizontally to keep the newest Present board in view
+  // Auto-scroll horizontally to keep the newest Present/tip board in view
   useEffect(() => {
     const el = scrollContainerRef.current;
-    if (!el) return;
-    el.scrollTo({
-      left: el.scrollWidth,
-      behavior: "smooth",
-    });
-  }, [maxPly, moveHistory.length]);
+    if (el) {
+      el.scrollTo({
+        left: el.scrollWidth,
+        behavior: "smooth",
+      });
+    }
+    for (const rowEl of timelineRowRefs.current.values()) {
+      rowEl.scrollTo({
+        left: rowEl.scrollWidth,
+        behavior: "smooth",
+      });
+    }
+  }, [maxPly, moveHistory.length, summary.all_timelines.length]);
 
   const playableTips = useMemo(() => {
     const tips: { timeline: number; ply: number }[] = [];
@@ -668,6 +732,69 @@ export default function ChronoChessPage() {
     }
   }, []);
 
+  const handleSelectSuggestedMove = useCallback(
+    (mv: Move5D) => {
+      setPreviewedMove(mv);
+      setMobileTipsOnly(false);
+      // Wait for DOM commit if switching out of Tip-Only mode
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          scrollToBoard(mv.from.timeline, mv.from.ply);
+        });
+      });
+    },
+    [scrollToBoard]
+  );
+
+  const handleFocusCoord = useCallback(
+    (coord: Coord5D) => {
+      setMobileTipsOnly(false);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          scrollToBoard(coord.timeline, coord.ply);
+        });
+      });
+    },
+    [scrollToBoard]
+  );
+
+  const cancelWikiClose = useCallback(() => {
+    if (wikiCloseTimerRef.current) {
+      clearTimeout(wikiCloseTimerRef.current);
+      wikiCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const handleWikiMouseEnter = useCallback(() => {
+    cancelWikiClose();
+    setWikiOpen(true);
+  }, [cancelWikiClose]);
+
+  const handleWikiMouseLeave = useCallback(() => {
+    if (wikiPinned) return;
+    cancelWikiClose();
+    wikiCloseTimerRef.current = setTimeout(() => {
+      setWikiOpen(false);
+    }, 180);
+  }, [cancelWikiClose, wikiPinned]);
+
+  const handleWikiToggleClick = useCallback(() => {
+    cancelWikiClose();
+    if (wikiOpen && wikiPinned) {
+      setWikiPinned(false);
+      setWikiOpen(false);
+    } else {
+      setWikiPinned(true);
+      setWikiOpen(true);
+    }
+  }, [cancelWikiClose, wikiOpen, wikiPinned]);
+
+  const handleWikiClose = useCallback(() => {
+    cancelWikiClose();
+    setWikiPinned(false);
+    setWikiOpen(false);
+  }, [cancelWikiClose]);
+
   // Display positive timelines above Origin (0) and negative timelines below Origin (0)
   const displayTimelines = useMemo(() => {
     return [...summary.all_timelines].sort((a, b) => b - a);
@@ -682,9 +809,10 @@ export default function ChronoChessPage() {
     moveHistory.length > 0 ? moveHistory[moveHistory.length - 1] : null;
 
   const topCandidate = coachAnalysis?.best_moves?.[0] ?? null;
+  const activeMarkedMove = hoveredMove ?? previewedMove;
 
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100 px-3 py-4 md:p-6 pb-24 xl:pb-6 font-sans overflow-x-clip">
+    <main className="min-h-screen bg-neutral-950 text-neutral-100 px-3 py-4 md:p-6 pb-32 xl:pb-6 font-sans overflow-x-clip">
       {/* Top Control Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 pb-3.5 mb-4">
         <div>
@@ -744,7 +872,7 @@ export default function ChronoChessPage() {
             Coach: {coachEnabled ? "ON" : "OFF"}
           </button>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 col-span-2 sm:col-span-1">
             <button
               type="button"
               onClick={handleUndo}
@@ -752,6 +880,15 @@ export default function ChronoChessPage() {
               className="touch-manipulation flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium bg-neutral-900 hover:bg-neutral-800 disabled:opacity-40 border border-neutral-700 transition-colors cursor-pointer"
             >
               Undo
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={redoHistory.length === 0 || aiThinking}
+              className="touch-manipulation flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium bg-neutral-900 hover:bg-neutral-800 disabled:opacity-40 border border-neutral-700 transition-colors cursor-pointer"
+            >
+              Redo
             </button>
 
             <button
@@ -769,6 +906,20 @@ export default function ChronoChessPage() {
               className="touch-manipulation flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition-colors cursor-pointer"
             >
               QR / Load
+            </button>
+
+            <button
+              type="button"
+              onMouseEnter={handleWikiMouseEnter}
+              onMouseLeave={handleWikiMouseLeave}
+              onClick={handleWikiToggleClick}
+              className={`touch-manipulation flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                wikiOpen
+                  ? "bg-indigo-950 text-indigo-200 border-indigo-500"
+                  : "bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border-neutral-700"
+              }`}
+            >
+              Wiki / Rules
             </button>
           </div>
         </div>
@@ -806,12 +957,27 @@ export default function ChronoChessPage() {
             <button
               key={`jump-${tip.timeline}-${tip.ply}`}
               type="button"
-              onClick={() => scrollToBoard(tip.timeline, tip.ply)}
+              onClick={() => {
+                setMobileTipsOnly(false);
+                requestAnimationFrame(() => scrollToBoard(tip.timeline, tip.ply));
+              }}
               className="touch-manipulation px-2.5 py-1 rounded-full text-xs font-mono bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-200 border border-emerald-700/70 cursor-pointer transition-colors"
             >
               Focus T{formatTimelineId(tip.timeline)}·P{tip.ply}
             </button>
           ))}
+
+        <button
+          type="button"
+          onClick={() => setMobileTipsOnly((v) => !v)}
+          className={`md:hidden touch-manipulation px-2.5 py-1 rounded-full text-xs font-mono border cursor-pointer transition-colors ${
+            mobileTipsOnly
+              ? "bg-indigo-950 text-indigo-200 border-indigo-600"
+              : "bg-neutral-900 text-neutral-300 border-neutral-700"
+          }`}
+        >
+          {mobileTipsOnly ? "Show All Plies" : "Tip Boards Only"}
+        </button>
 
         {summary.game_status === "Check" && (
           <span className="px-3 py-1 rounded-full text-xs font-semibold bg-rose-950 text-rose-200 border border-rose-700">
@@ -890,8 +1056,17 @@ export default function ChronoChessPage() {
                     </div>
                   </div>
 
-                  {/* Boards along Ply Axis (snap-scrollable on mobile) */}
-                  <div className="flex items-center gap-3 md:gap-3.5 overflow-x-auto md:overflow-visible snap-x snap-mandatory md:snap-none pb-2 md:pb-0 pr-2">
+                  {/* Boards along Ply Axis (snap-scrollable on mobile, only real boards on mobile) */}
+                  <div
+                    ref={(el) => {
+                      if (el) {
+                        timelineRowRefs.current.set(timelineId, el);
+                      } else {
+                        timelineRowRefs.current.delete(timelineId);
+                      }
+                    }}
+                    className="flex items-center gap-3 md:gap-3.5 overflow-x-auto md:overflow-visible snap-x snap-mandatory md:snap-none pb-2 md:pb-0 pr-2"
+                  >
                     {plies.map((ply) => {
                       const board = boards[`${timelineId}:${ply}`];
                       if (!board) {
@@ -899,7 +1074,7 @@ export default function ChronoChessPage() {
                         return (
                           <div
                             key={ply}
-                            className="w-[min(84vw,296px)] aspect-[246/272] md:aspect-auto md:w-[246px] md:h-[272px] shrink-0 snap-center flex items-center justify-center"
+                            className="hidden md:flex w-[246px] h-[272px] shrink-0 items-center justify-center"
                           >
                             {beforeBranch ? (
                               <div className="w-full flex items-center justify-center px-2">
@@ -915,6 +1090,8 @@ export default function ChronoChessPage() {
                       }
 
                       const isTip = info?.tip_ply === ply;
+                      const isBranchOrigin =
+                        timelineId !== 0 && info?.start_ply === ply;
                       const isPresent = isActive && ply === summary.present_ply;
                       const isPlayableTip =
                         isTip &&
@@ -931,6 +1108,15 @@ export default function ChronoChessPage() {
                           (m) => m.to.timeline === timelineId && m.to.ply === ply
                         );
 
+                      const hasMarkedHint =
+                        activeMarkedMove !== null &&
+                        ((activeMarkedMove.from.timeline === timelineId &&
+                          activeMarkedMove.from.ply === ply) ||
+                          (activeMarkedMove.to.timeline === timelineId &&
+                            activeMarkedMove.to.ply === ply));
+
+                      const hideOnMobileTipMode = mobileTipsOnly && !isTip;
+
                       return (
                         <div
                           key={ply}
@@ -942,8 +1128,12 @@ export default function ChronoChessPage() {
                               boardElsRef.current.delete(key);
                             }
                           }}
-                          className={`relative w-[min(84vw,296px)] md:w-[246px] md:h-[272px] p-2.5 rounded-xl border shrink-0 snap-center flex flex-col justify-between gap-2 md:gap-0 transition-all ${
-                            isPresent
+                          className={`${
+                            hideOnMobileTipMode ? "hidden md:flex" : "flex"
+                          } relative w-[min(86vw,296px)] md:w-[246px] md:h-[272px] p-2.5 rounded-xl border shrink-0 snap-center flex-col justify-between gap-2 md:gap-0 transition-all ${
+                            hasMarkedHint
+                              ? "bg-neutral-900 border-sky-400 shadow-lg shadow-sky-950/50"
+                              : isPresent
                               ? "bg-neutral-900 border-indigo-500/80 shadow-lg shadow-indigo-950/40"
                               : isPlayableTip
                               ? "bg-neutral-900/90 border-emerald-500/60"
@@ -953,7 +1143,7 @@ export default function ChronoChessPage() {
                           }`}
                         >
                           <div className="flex justify-between items-center h-5 text-[11px] text-neutral-400 font-mono">
-                            <span className="flex items-center gap-1.5">
+                            <span className="flex items-center gap-1">
                               <span>
                                 T{turnNumber}·P{ply}
                               </span>
@@ -965,6 +1155,16 @@ export default function ChronoChessPage() {
                               {hasBranchTarget && (
                                 <span className="px-1.5 py-0 rounded bg-violet-950 text-violet-300 border border-violet-700/60 text-[10px] leading-4">
                                   BRANCH
+                                </span>
+                              )}
+                              {hasMarkedHint && (
+                                <span className="px-1.5 py-0 rounded bg-sky-950 text-sky-300 border border-sky-600/70 text-[10px] leading-4">
+                                  HINT
+                                </span>
+                              )}
+                              {!isPresent && !hasMarkedHint && isBranchOrigin && (
+                                <span className="md:hidden px-1.5 py-0 rounded bg-neutral-800 text-neutral-300 border border-neutral-700 text-[10px] leading-4">
+                                  START
                                 </span>
                               )}
                             </span>
@@ -1011,10 +1211,12 @@ export default function ChronoChessPage() {
                                 (coordKey(lastMove.from) === sqKey ||
                                   coordKey(lastMove.to) === sqKey);
 
-                              const isHoveredCoachSq =
-                                hoveredMove !== null &&
-                                (coordKey(hoveredMove.from) === sqKey ||
-                                  coordKey(hoveredMove.to) === sqKey);
+                              const isMarkedFromSq =
+                                activeMarkedMove !== null &&
+                                coordKey(activeMarkedMove.from) === sqKey;
+                              const isMarkedToSq =
+                                activeMarkedMove !== null &&
+                                coordKey(activeMarkedMove.to) === sqKey;
 
                               const isThreatSq =
                                 hoveredThreat !== null &&
@@ -1051,8 +1253,10 @@ export default function ChronoChessPage() {
                                       ? "bg-rose-600/80"
                                       : isThreatSq
                                       ? "bg-rose-500/60"
-                                      : isHoveredCoachSq
-                                      ? "bg-indigo-500/65"
+                                      : isMarkedFromSq
+                                      ? "bg-sky-500/75 ring-2 ring-inset ring-sky-200"
+                                      : isMarkedToSq
+                                      ? "bg-indigo-500/75 ring-2 ring-inset ring-indigo-200"
                                       : isLastMoveSq
                                       ? isLight
                                         ? "bg-amber-200/80"
@@ -1112,6 +1316,9 @@ export default function ChronoChessPage() {
           isWhiteTurn={summary.is_white_turn}
           canPlaySuggestedMove={isHumanTurn && !isGameOver && !aiThinking}
           moveLog={moveLog}
+          previewedMove={previewedMove}
+          onSelectSuggestedMove={handleSelectSuggestedMove}
+          onFocusCoord={handleFocusCoord}
           onPlaySuggestedMove={executeMove}
           onHoverMove={setHoveredMove}
           onHoverThreat={setHoveredThreat}
@@ -1119,27 +1326,33 @@ export default function ChronoChessPage() {
       </div>
 
       {/* Mobile Sticky Bottom Quick-Bar */}
-      <div className="xl:hidden fixed bottom-0 inset-x-0 z-30 bg-neutral-950/95 backdrop-blur-md border-t border-neutral-800 px-3 py-2 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700 text-xs font-mono font-semibold shrink-0">
-            {coachAnalysis
-              ? `${coachAnalysis.eval_score >= 0 ? "+" : ""}${(
-                  coachAnalysis.eval_score / 100
-                ).toFixed(1)}`
-              : "0.0"}
-          </span>
-          {coachEnabled && topCandidate ? (
-            <span className="text-xs font-mono text-neutral-200 truncate">
-              {topCandidate.notation}
+      <div className="xl:hidden fixed bottom-0 inset-x-0 z-30 bg-neutral-950/95 backdrop-blur-md border-t border-neutral-800 px-3 py-2 space-y-1.5">
+        {/* Row 1: Eval + Tappable Hint Preview + Play Button */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <span className="px-2 py-0.5 rounded bg-neutral-900 border border-neutral-700 text-xs font-mono font-semibold shrink-0">
+              {coachAnalysis
+                ? `${coachAnalysis.eval_score >= 0 ? "+" : ""}${(
+                    coachAnalysis.eval_score / 100
+                  ).toFixed(1)}`
+                : "0.0"}
             </span>
-          ) : (
-            <span className="text-xs text-neutral-400 truncate">
-              {summary.is_white_turn ? "White" : "Black"} · P{summary.present_ply}
-            </span>
-          )}
-        </div>
+            {coachEnabled && topCandidate ? (
+              <button
+                type="button"
+                onClick={() => handleSelectSuggestedMove(topCandidate.mv)}
+                className="touch-manipulation text-left text-xs font-mono text-sky-300 hover:text-sky-200 underline decoration-sky-700 truncate cursor-pointer"
+                title="Tap to jump to board and mark move"
+              >
+                {topCandidate.notation}
+              </button>
+            ) : (
+              <span className="text-xs text-neutral-400 truncate">
+                {summary.is_white_turn ? "White" : "Black"} · P{summary.present_ply}
+              </span>
+            )}
+          </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
           {coachEnabled &&
             topCandidate &&
             isHumanTurn &&
@@ -1147,24 +1360,36 @@ export default function ChronoChessPage() {
             !aiThinking && (
               <button
                 type="button"
-                onClick={() => executeMove(topCandidate.mv)}
-                className="touch-manipulation px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+                onClick={() => executeMove(previewedMove ?? topCandidate.mv)}
+                className="touch-manipulation px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shrink-0 cursor-pointer"
               >
-                Play Hint
+                Play
               </button>
             )}
+        </div>
+
+        {/* Row 2: Undo, Redo, QR, Coach, Wiki */}
+        <div className="grid grid-cols-5 gap-1.5">
           <button
             type="button"
             onClick={handleUndo}
             disabled={moveHistory.length === 0 || aiThinking}
-            className="touch-manipulation px-2.5 py-1.5 rounded-lg bg-neutral-900 border border-neutral-700 disabled:opacity-40 text-xs font-medium cursor-pointer"
+            className="touch-manipulation py-1.5 rounded-lg bg-neutral-900 border border-neutral-700 disabled:opacity-40 text-xs font-medium cursor-pointer"
           >
             Undo
           </button>
           <button
             type="button"
+            onClick={handleRedo}
+            disabled={redoHistory.length === 0 || aiThinking}
+            className="touch-manipulation py-1.5 rounded-lg bg-neutral-900 border border-neutral-700 disabled:opacity-40 text-xs font-medium cursor-pointer"
+          >
+            Redo
+          </button>
+          <button
+            type="button"
             onClick={() => setShareModalOpen(true)}
-            className="touch-manipulation px-2.5 py-1.5 rounded-lg bg-neutral-800 border border-neutral-700 text-xs font-medium cursor-pointer"
+            className="touch-manipulation py-1.5 rounded-lg bg-neutral-800 border border-neutral-700 text-xs font-medium cursor-pointer"
           >
             QR
           </button>
@@ -1175,12 +1400,28 @@ export default function ChronoChessPage() {
                 .getElementById("coach-sidebar")
                 ?.scrollIntoView({ behavior: "smooth", block: "start" })
             }
-            className="touch-manipulation px-2.5 py-1.5 rounded-lg bg-neutral-800 border border-neutral-700 text-xs font-medium cursor-pointer"
+            className="touch-manipulation py-1.5 rounded-lg bg-neutral-800 border border-neutral-700 text-xs font-medium cursor-pointer"
           >
             Coach
           </button>
+          <button
+            type="button"
+            onClick={handleWikiToggleClick}
+            className="touch-manipulation py-1.5 rounded-lg bg-indigo-950/90 border border-indigo-700/70 text-indigo-200 text-xs font-medium cursor-pointer"
+          >
+            Wiki
+          </button>
         </div>
       </div>
+
+      {/* Hover / Click ELI5 Rules Wiki Modal */}
+      <WikiModal
+        isOpen={wikiOpen}
+        isPinned={wikiPinned}
+        onClose={handleWikiClose}
+        onMouseEnterPanel={cancelWikiClose}
+        onMouseLeavePanel={handleWikiMouseLeave}
+      />
 
       {/* Share, Replay & QR Snapshot Modal */}
       <ShareReplayModal

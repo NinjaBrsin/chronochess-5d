@@ -51,6 +51,7 @@ pub struct MultiverseState {
     next_neg_timeline: i32,
     pub moves_played: Vec<Move5D>,
     history: Vec<MultiverseSnapshot>,
+    redo_stack: Vec<MultiverseSnapshot>,
 }
 
 impl MultiverseView for MultiverseState {
@@ -95,6 +96,7 @@ impl MultiverseState {
             next_neg_timeline: -1,
             moves_played: Vec::new(),
             history: Vec::new(),
+            redo_stack: Vec::new(),
         }
     }
 
@@ -115,6 +117,7 @@ impl MultiverseState {
             next_neg_timeline: min_neg - 1,
             moves_played: Vec::new(),
             history: Vec::new(),
+            redo_stack: Vec::new(),
         };
         state.recompute_present();
         state
@@ -200,6 +203,7 @@ impl MultiverseState {
         }
 
         self.push_snapshot();
+        self.redo_stack.clear();
         let (branched, _) = self.apply_move_unchecked(mv)?;
         self.moves_played.push(mv);
 
@@ -219,17 +223,31 @@ impl MultiverseState {
         })
     }
 
+    pub fn can_undo(&self) -> bool {
+        !self.history.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo_stack.is_empty()
+    }
+
     pub fn undo_move(&mut self) -> bool {
         let Some(snapshot) = self.history.pop() else {
             return false;
         };
-        self.boards = snapshot.boards;
-        self.timelines = snapshot.timelines;
-        self.active_timelines = snapshot.active_timelines;
-        self.present_ply = snapshot.present_ply;
-        self.next_pos_timeline = snapshot.next_pos_timeline;
-        self.next_neg_timeline = snapshot.next_neg_timeline;
-        self.moves_played = snapshot.moves_played;
+        let current = self.capture_snapshot();
+        self.redo_stack.push(current);
+        self.restore_snapshot(snapshot);
+        true
+    }
+
+    pub fn redo_move(&mut self) -> bool {
+        let Some(snapshot) = self.redo_stack.pop() else {
+            return false;
+        };
+        let current = self.capture_snapshot();
+        self.history.push(current);
+        self.restore_snapshot(snapshot);
         true
     }
 
@@ -284,11 +302,12 @@ impl MultiverseState {
             next_neg_timeline: self.next_neg_timeline,
             moves_played: Vec::new(),
             history: Vec::new(),
+            redo_stack: Vec::new(),
         }
     }
 
-    fn push_snapshot(&mut self) {
-        self.history.push(MultiverseSnapshot {
+    fn capture_snapshot(&self) -> MultiverseSnapshot {
+        MultiverseSnapshot {
             boards: self.boards.clone(),
             timelines: self.timelines.clone(),
             active_timelines: self.active_timelines.clone(),
@@ -296,7 +315,22 @@ impl MultiverseState {
             next_pos_timeline: self.next_pos_timeline,
             next_neg_timeline: self.next_neg_timeline,
             moves_played: self.moves_played.clone(),
-        });
+        }
+    }
+
+    fn restore_snapshot(&mut self, snapshot: MultiverseSnapshot) {
+        self.boards = snapshot.boards;
+        self.timelines = snapshot.timelines;
+        self.active_timelines = snapshot.active_timelines;
+        self.present_ply = snapshot.present_ply;
+        self.next_pos_timeline = snapshot.next_pos_timeline;
+        self.next_neg_timeline = snapshot.next_neg_timeline;
+        self.moves_played = snapshot.moves_played;
+    }
+
+    fn push_snapshot(&mut self) {
+        let snap = self.capture_snapshot();
+        self.history.push(snap);
     }
 
     fn passes_check_rules(&self, mv: Move5D) -> bool {

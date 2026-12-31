@@ -23,8 +23,8 @@ A browser-based **5D Multiverse Chess** game with 4-axis movement, dynamic timel
   - Deterministic 10-character alphanumeric Move-Path Hash (`#7kP9mQ2xB4`) and compact Base62 replay codes (`?g=...`).
   - Save downloadable **QR PNG** snapshot cards, scan with a phone camera, or **Upload QR** images directly in the browser (`qrcode` + `jsqr`).
   - Hybrid **"New Discovery!"** badge (works locally out of the box, with an optional free [Cloudflare Worker + KV](cloudflare/README.md) upgrade for anonymous global tracking).
-- **Responsive Desktop & Mobile UI (`web/app/page.tsx`):**
-  - Original crisp monochrome SVG chess pieces, swipeable timeline rows, playable-board quick-jump chips, and a mobile quick-action bottom bar.
+- **Rules Wiki (ELI5):** Read the beginner-friendly guide in [wiki/Home.md](wiki/Home.md) or hover/click **Wiki / Rules** inside the app.
+- **Undo, Redo, Auto-Save & QR Sharing:** Full Undo/Redo support, browser auto-save, and QR/Base62 replay sharing.
 
 ---
 

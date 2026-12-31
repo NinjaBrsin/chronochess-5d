@@ -104,6 +104,9 @@ export interface WasmMultiverseInstance {
   get_all_legal_moves(): Move5D[];
   make_move(move_json: Move5D): MoveOutcome;
   undo_move(): boolean;
+  redo_move(): boolean;
+  can_undo(): boolean;
+  can_redo(): boolean;
   get_state_summary_json(): StateSummary;
   get_ai_analysis(depth: number, top_n: number): AiAnalysis;
   get_path_hash(): string;

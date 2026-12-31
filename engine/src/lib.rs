@@ -102,6 +102,18 @@ impl Multiverse {
         self.state.undo_move()
     }
 
+    pub fn redo_move(&mut self) -> bool {
+        self.state.redo_move()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.state.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.state.can_redo()
+    }
+
     pub fn get_state_summary_json(&self) -> Result<JsValue, JsValue> {
         serde_wasm_bindgen::to_value(&self.state.state_summary())
             .map_err(|e| JsValue::from_str(&e.to_string()))
@@ -180,6 +192,13 @@ mod tests {
         assert_eq!(mv.get_present_ply(), 0);
         assert!(mv.is_white_turn());
         assert!(!mv.state.boards.contains_key(&(0, 1)));
+        assert!(mv.can_redo());
+
+        assert!(mv.redo_move());
+        assert_eq!(mv.get_present_ply(), 1);
+        assert!(!mv.is_white_turn());
+        assert!(mv.state.boards.contains_key(&(0, 1)));
+        assert!(!mv.can_redo());
     }
 
     #[test]
